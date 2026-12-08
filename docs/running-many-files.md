@@ -13,6 +13,17 @@ GDAL cache  +  threads x 2.5 x chunk size
 
 Each thread holds about 2.5 chunks: the chunk as read, the `!= 0` comparison, and the result.
 
+Measured on a full-size file, reading from local disk:
+
+| Threads | Peak memory | Time for one file |
+|---|---|---|
+| 1 | 0.50 GB | 35.5 s |
+| 2 | 0.68 GB | 34.6 s |
+| 4 (default) | 1.03 GB | 33.7 s |
+| 8 | 1.74 GB | 34.8 s |
+
+From local disk, more threads cost memory and saved no time. Reading from S3 may be different: that was not measured. If memory is tight, try `threads=2` first.
+
 A task that converts several files in a row peaks about 40% higher than a task that converts one. So 1.1 GB becomes about 1.5 GB, and 2 GB leaves a margin.
 
 Memory adds up directly: four tasks at once used four times as much as one.

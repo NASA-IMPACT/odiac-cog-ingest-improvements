@@ -2,16 +2,18 @@
 
 One file is 3.7 GB when loaded whole. The old code peaked at 5.1 times that, about 19 GB.
 
-| Step | Code | Copies of the file in memory |
+| Step | Code | Memory, in copies of the file |
 |---|---|---|
 | 1. Open | S3 object opened as an s3fs file object | 0 |
-| 2. Transform | `xr.open_dataarray(file)`<br>`ds.where(ds != 0, -9999)` | up to 2.9, then 1.5 |
-| 3. Statistics | `min`, `max`, `std`, `mean` on the array | 1.5 |
-| 4. Write COG | `ds.rio.to_raster(path, driver="COG")` | 1.6 more |
-| 5. Upload | COG uploaded to S3 | 1.5 |
-| 6. Statistics again | `rasterio.open(cog).read()` | 1 more |
+| 2. Transform | `xr.open_dataarray(file)`<br>`ds.where(ds != 0, -9999)` | peaks at 2.9, then holds 1.5 |
+| 3. Statistics | `min`, `max`, `std`, `mean` on the array | holds 1.5 |
+| 4. Write COG | `ds.rio.to_raster(path, driver="COG")` | peaks at 5.1, the highest point |
+| 5. Upload | COG uploaded to S3 | holds 1.5 |
+| 6. Statistics again | `rasterio.open(cog).read()` | holds 2.5 |
 
-[`pipeline/old.py`](../pipeline/old.py) runs the same steps.
+The peak is during the COG write: the 1.5 copies already held, plus the output being built in memory.
+
+[`pipeline/old.py`](../pipeline/old.py) runs the same steps, without the upload.
 
 ## Why three of the steps loaded the whole file
 
@@ -35,6 +37,6 @@ The container had already been raised from 16 GB to 32 GB. That could not have h
 
 ## Fixing only part of it was not enough
 
-Fixing the write and the second statistics pass, but leaving the transform alone, brought one file from 19 GB down to 9 to 11 GB. That is still one file at a time on 16 GB.
+Fixing the write and the second statistics pass, but leaving the transform alone, brought one file down to 9 to 11 GB. That is still one file at a time on 16 GB.
 
 As long as the transform loads the whole file, memory cannot go lower. The read has to be chunked as well.

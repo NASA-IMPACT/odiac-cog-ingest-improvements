@@ -26,7 +26,9 @@ rasterio.open(url).block_shapes   # ODIAC: [(1, 43200)]
 
 ODIAC is stored one full-width row at a time, so a chunk is 512 full-width rows, 88 MB. Square 4096 by 4096 chunks would read every row about 11 times. If the file is stored in tiles, use a multiple of the tile size.
 
-GDAL picks up the container's AWS role on its own. A requester-pays bucket also needs `AWS_REQUEST_PAYER=requester`.
+> ⚠️ Gotcha: keep the chunk height a multiple of the output tile height (512). With 256-row chunks the write took 32 seconds, against 14 with 512, because the chunks do not line up with the output tiles.
+
+GDAL picks up the container's AWS role on its own (read from the GDAL 3.9.2 source, not tested on Fargate). A requester-pays bucket also needs `AWS_REQUEST_PAYER=requester`.
 
 ## Transform
 
@@ -62,9 +64,11 @@ rasterio.shutil.copy(
 A COG cannot be written in pieces, so writing one directly builds the whole output in memory. A plain tiled GeoTIFF can be written a chunk at a time. Write that to local disk first, then let GDAL copy it into a COG.
 
 - **Compress the intermediate file.** Uncompressed it is 3.7 GB per file, and a Fargate container has 20 GB of disk by default.
-- **`num_threads="ALL_CPUS"`** cut the COG write from about 2.4 seconds to 0.8 in a small-scale test. GDAL compresses on one thread unless told otherwise. It does nothing when every CPU is already busy.
+- **`num_threads="ALL_CPUS"`** cut the COG copy from 39 seconds to 15 on a full-size file, at no cost in memory. GDAL compresses on one thread unless told otherwise. It does nothing when every CPU is already busy.
 
-> ⚠️ Gotcha: `lock=threading.Lock()` is required. Without it, rioxarray loads the whole array before writing and gives no warning.
+> ⚠️ Gotcha: for an output over 4 GB, add `BIGTIFF="IF_SAFER"` to the COG copy as well. GDAL's documentation says a compressed file is otherwise written as a classic TIFF, which cannot exceed 4 GB. ODIAC's output is 133 MB, so this was not tested here.
+
+> ⚠️ Gotcha: `lock=threading.Lock()` is required. Without it, rioxarray calls `.values` on the whole array before writing and gives no warning.
 
 ## Statistics
 
@@ -78,7 +82,7 @@ with rasterio.open("final.tif") as cog:
 
 The old code read the whole COG back to compute four numbers. This reads one 512 by 512 tile at a time, about 1 MB, and keeps running totals.
 
-- **Read by tile, not by row.** Full-width rows cost an extra 0.4 of a file in temporary arrays.
+- **Read by tile, not by row.** Reading 256 full-width rows at a time added about 90 MB of temporary arrays in the small-scale test.
 - **Add up in float64.** The old float32 standard deviation was 1068.9502. The correct value is 1068.9976.
 
 ## Settings
@@ -121,7 +125,7 @@ These two checks caught the mistakes made while writing this code.
 
 [`check/make_synthetic.py`](../check/make_synthetic.py) writes a small file stored the same way as ODIAC, so both checks take seconds.
 
-> ⚠️ Gotcha: measure memory on Linux. macOS reports about twice as much for the same code.
+> ⚠️ Gotcha: measure memory on Linux. macOS reports higher numbers for the same code, up to twice as high in our runs.
 
 ## What this code does not do
 
